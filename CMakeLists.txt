@@ -53,7 +53,7 @@ MACRO(DisableWarnings)
     set(SearchWarningsFlag2 "/Wall")
   else()
     set(DisableWarningsFlag "-w")
-    set(SearchWarningsFlag1 "-[+W?]pedantic")
+    set(SearchWarningsFlag1 "-[+W?]pedentic")
     set(SearchWarningsFlag2 "-Wall")
   endif()
   foreach(temp_flag
@@ -135,6 +135,11 @@ endif()
 # find Git: used to get the revision number
 find_package(Git)
 
+if(NOT MSVC AND PCH)
+  # Include cotire to manage PCH support
+  include(cotire)
+endif()
+
 set(BIN_FOLDER_NAME bin)
 set(CONF_FOLDER_NAME etc)
 set(LIBS_FOLDER_NAME lib)
@@ -149,8 +154,14 @@ if(WIN32)
   set(BIN_DIR ${CMAKE_INSTALL_PREFIX})
   set(LIBS_DIR ${BIN_DIR})
   set(CONF_DIR ${BIN_DIR})
-  set(DEV_BIN_DIR ${DEV_BINARY_DIR}/${BIN_FOLDER_NAME}/${DEP_ARCH}_$<CONFIG>)
-  set(DEV_PROVIDED_LIBS_FOLDER ${CMAKE_SOURCE_DIR}/dep/lib/${DEP_ARCH}_$<CONFIG>)
+  get_property(IS_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG) # ninja generator does not support $(Configuration)
+  if(MSVC AND "$ENV{CLION_IDE}" STREQUAL "" AND IS_MULTI_CONFIG)
+    set(DEV_BIN_DIR ${CMAKE_SOURCE_DIR}/${BIN_FOLDER_NAME}/${DEP_ARCH}_$(Configuration))
+    set(DEV_PROVIDED_LIBS_FOLDER ${CMAKE_SOURCE_DIR}/dep/lib/${DEP_ARCH}_$(Configuration))
+  else()
+    set(DEV_BIN_DIR ${CMAKE_SOURCE_DIR}/${BIN_FOLDER_NAME}/${DEP_ARCH}_${CMAKE_BUILD_TYPE})
+    set(DEV_PROVIDED_LIBS_FOLDER ${CMAKE_SOURCE_DIR}/dep/lib/${DEP_ARCH}_${CMAKE_BUILD_TYPE})
+  endif()
 
   # Define install rules for provided libs
   set(BIN_LIBS ${DEV_PROVIDED_LIBS_FOLDER}/libmysql.dll)
@@ -191,6 +202,15 @@ set(Boost_USE_STATIC_LIBS ON)
 set(Boost_NO_BOOST_CMAKE ON)   # should fix build for boost 1.71
 #set(Boost_DEBUG ON)
 
+if(MSVC)
+  # Use at least verion 3.8.1 of FindBoost to fix some issues. Especialy in MSVC with fixed Toolset issues.
+  # This is a workaround while VisualStudio does not embed higher cmake version than 3.7.2
+  if(${CMAKE_VERSION} VERSION_LESS "3.11.3")
+    list(APPEND CMAKE_MODULE_PATH "${CMAKE_MODULE_PATH} ${CMAKE_SOURCE_DIR}/cmake/macros/FindBoost")
+    message(STATUS "FindBoost: included version 3.11.3 of FindBoost is used.")
+  endif()
+endif()
+
 # In our case use new way to treat BOOST_ROOT environement variable
 if (POLICY CMP0074)
   cmake_policy(SET CMP0074 NEW)
@@ -205,7 +225,7 @@ if(POLICY CMP0167)
 endif()
 
 # Find needed packages and if necessery abort if something important is missing
-find_package(Boost 1.70.0 REQUIRED COMPONENTS program_options thread regex serialization filesystem)
+find_package(Boost REQUIRED COMPONENTS system program_options thread regex serialization)
 
 if(NOT Boost_FOUND AND (BUILD_GAME_SERVER OR BUILD_LOGIN_SERVER))
   message(STATUS "BOOST_ROOT = $ENV{BOOST_ROOT}")
@@ -245,23 +265,46 @@ endif()
 if(UNIX AND (BUILD_GAME_SERVER OR BUILD_LOGIN_SERVER OR BUILD_EXTRACTORS))
   if(POSTGRESQL)
     find_package(PostgreSQL REQUIRED)
-  elseif(SQLITE)
-    find_package(SQLite3 REQUIRED)
   else()
     find_package(MySQL REQUIRED)
   endif()
 
-  find_package(OpenSSL REQUIRED)
-
-  message(STATUS "Found OpenSSL libraries: ${OPENSSL_LIBRARIES}")
-  if(OPENSSL_VERSION VERSION_LESS 3.0)
-    message(SEND_ERROR "OpenSSL: This project requires OpenSSL version 3.0 or higher")
+  if(APPLE)
+    find_package(OpenSSL QUIET)
+    if(NOT OpenSSL_FOUND AND NOT OPENSSL_FOUND)
+      # If OpenSSL path isn't specified on mac we set the one that Homebrew uses
+      # and try again. This typically makes CMake find the OpenSSL headers and version.
+      # Homebrew installs the OpenSSL libraries with a version in the library file names
+      # though, like libcrypto.1.1.dylib, but CMake doesn't seem to check that file name
+      # pattern and might eventually find a non-matching library installed by macOS in
+      # a default search path. To avoid that, we'll also point pkg-config to the Homebrew
+      # location for OpenSSL details, because CMake checks pkg-config info as well.
+      set(OPENSSL_ROOT_DIR /usr/local/opt/openssl)
+      set(ENV{PKG_CONFIG_PATH} "$ENV{PKG_CONFIG_PATH}:/usr/local/opt/openssl/lib/pkgconfig")
+      find_package(OpenSSL)
+    endif()
+  else()
+    find_package(OpenSSL)
   endif()
-  if(OPENSSL_VERSION VERSION_GREATER 3.0 AND OPENSSL_VERSION VERSION_LESS 3.0.14)
-    message(WARNING "OpenSSL: Your OpenSSL version is critically vulnerable or no longer being maintained, consider upgrading")
+
+  if(NOT OpenSSL_FOUND AND NOT OPENSSL_FOUND)
+    message(FATAL_ERROR "OpenSSL not found!")
+  else()
+    if(OpenSSL_VERSION AND NOT OPENSSL_VERSION)
+      set(OPENSSL_VERSION ${OpenSSL_VERSION})
+    endif()
+    if(OPENSSL_VERSION VERSION_LESS 1.0.1)
+      message(WARNING "You are using an outdated version of OpenSSL library. It may be incompatible or vulnerable.")
+    endif()
   endif()
 endif()
 
+find_package(ZLIB QUIET)
+if(NOT ZLIB_FOUND)
+  # use internal source code
+  set(ZLIB_LIBRARIES "zlib")
+  message(STATUS "Could not find ZLIB on your system. The provided sources will be used.")
+endif()
 if(BUILD_EXTRACTORS)
   find_package(BZip2 QUIET)
   if(NOT (BZip2_FOUND OR BZIP2_FOUND))
@@ -304,7 +347,7 @@ endif()
 
 configure_file(
   ${CMAKE_SOURCE_DIR}/src/shared/revision.h.in
-  ${CMAKE_BINARY_DIR}/src/shared/revision.h
+  ${CMAKE_SOURCE_DIR}/src/shared/revision.h
   @ONLY
 )
 
@@ -327,16 +370,16 @@ if(BUILD_PLAYERBOTS)
   if(BUILD_DEPRECATED_PLAYERBOT)
     set(BUILD_DEPRECATED_PLAYERBOT OFF)
     message(STATUS "BUILD_DEPRECATED_PLAYERBOT forced to OFF because BUILD_PLAYERBOTS is set")
-  endif()
+endif()
 
   if(NOT BUILD_GAME_SERVER)
     set(BUILD_PLAYERBOTS OFF)
     message(STATUS "BUILD_PLAYERBOTS forced to OFF due to BUILD_GAME_SERVER is not set")
-  endif()
+endif()
 endif()
 
 if(PCH)
-  if(${CMAKE_VERSION} VERSION_LESS "3.16")
+  if(${CMAKE_VERSION} VERSION_LESS "3.16") 
     message("PCH is not supported by your CMake version")
     message("Please consider to switch to CMake 3.16")
     message("PCH is forced to OFF")
@@ -431,8 +474,148 @@ if(MSVC)
   elseif(BUILD_RECASTDEMOMOD)
     set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT "RecastDemoMod")
   endif()
+ endif()
+
+set(LIBRARY_NAME modules)
+
+function(capitalize_first_letter INPUT_STRING OUTPUT_VARIABLE)
+  string(SUBSTRING ${INPUT_STRING} 0 1 FIRST_LETTER)
+  string(SUBSTRING ${INPUT_STRING} 1 -1 REMAINING_STRING)
+  string(TOUPPER ${FIRST_LETTER} FIRST_LETTER_UPPER)
+  set(${OUTPUT_VARIABLE} "${FIRST_LETTER_UPPER}${REMAINING_STRING}" PARENT_SCOPE)
+endfunction()
+
+# Get all active modules
+set(SKIP_FOLDERS "PlayerBots" "modules")
+set(MODULE_NAMES "")
+file(GLOB SUBDIRECTORIES LIST_DIRECTORIES true ${CMAKE_SOURCE_DIR}/src/modules/*)
+foreach(SUBDIR ${SUBDIRECTORIES})
+  get_filename_component(FOLDER_NAME ${SUBDIR} NAME)
+  # Check if the folder should be skipped
+  list(FIND SKIP_FOLDERS ${FOLDER_NAME} SKIP_INDEX)
+  if (SKIP_INDEX EQUAL -1)
+    string(TOUPPER ${FOLDER_NAME} UPPER_FOLDER_NAME)
+    if(BUILD_MODULE_${UPPER_FOLDER_NAME})
+	  list(APPEND MODULE_NAMES ${FOLDER_NAME})
+	endif()
+  endif()
+endforeach()
+
+# Generate files that initialize all active modules
+set(OUTPUT_FILE ${CMAKE_CURRENT_SOURCE_DIR}/src/Modules.cpp)
+file(WRITE ${OUTPUT_FILE} "// Auto-generated file\n\n")
+foreach(MODULE_NAME ${MODULE_NAMES})
+  capitalize_first_letter(${MODULE_NAME} CAPITALIZED_MODULE_NAME)
+  file(APPEND ${OUTPUT_FILE} "#include \"${CAPITALIZED_MODULE_NAME}Module.h\"\n")
+endforeach()
+file(APPEND ${OUTPUT_FILE} "\n")
+file(APPEND ${OUTPUT_FILE} "void AddModules()\n")
+file(APPEND ${OUTPUT_FILE} "{\n")
+foreach(MODULE_NAME ${MODULE_NAMES})
+  capitalize_first_letter(${MODULE_NAME} CAPITALIZED_MODULE_NAME)
+  file(APPEND ${OUTPUT_FILE} "    new cmangos_module::${CAPITALIZED_MODULE_NAME}Module();\n")
+endforeach()
+file(APPEND ${OUTPUT_FILE} "}\n")
+
+# Base files
+include_directories(${CMAKE_SOURCE_DIR}/src/modules/modules/src/)
+file(GLOB modules_source ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/*.h)
+  source_group("modules" FILES ${modules_source})
+	
+# Define base source library
+set(LIBRARY_SRCS ${modules_source})
+
+add_library(${LIBRARY_NAME} STATIC ${LIBRARY_SRCS} "src/Module.cpp" "src/Module.h" "src/ModuleConfig.cpp" "src/ModuleConfig.h" "src/ModuleMgr.cpp" "src/ModuleMgr.h" "src/Modules.h")
+
+target_link_libraries(${LIBRARY_NAME}
+  shared
+  RecastNavigation::Detour
+)
+
+# Include and link all modules
+foreach(MODULE_NAME ${MODULE_NAMES})
+  include_directories(${CMAKE_SOURCE_DIR}/src/modules/${MODULE_NAME}/src/)
+  target_link_libraries(${LIBRARY_NAME} ${MODULE_NAME})
+endforeach()
+
+include_directories(${CMAKE_SOURCE_DIR}/dep/g3dlite)
+add_definitions(-DENABLE_MODULES)
+
+# Define Expansion
+if ( ${CMAKE_PROJECT_NAME} MATCHES "Classic")
+  add_definitions(-DEXPANSION=0)
+endif()
+if ( ${CMAKE_PROJECT_NAME} MATCHES "TBC")
+  add_definitions(-DEXPANSION=1)
+endif()
+if ( ${CMAKE_PROJECT_NAME} MATCHES "WoTLK")
+  add_definitions(-DEXPANSION=2)
 endif()
 
-# if(SQL)
-#   add_subdirectory(sql)
-# endif()
+set_target_properties(${LIBRARY_NAME} PROPERTIES PROJECT_LABEL "Modules")
+set_target_properties(${LIBRARY_NAME} PROPERTIES FOLDER "Modules")
+
+if(UNIX)
+  # Both systems don't have libdl and don't need them
+  if (NOT (CMAKE_SYSTEM_NAME STREQUAL "FreeBSD" OR CMAKE_SYSTEM_NAME STREQUAL "NetBSD"))
+    target_link_libraries(${LIBRARY_NAME} dl)
+  endif()
+endif()
+
+if(MSVC)
+   set_property(GLOBAL PROPERTY USE_FOLDERS ON)
+ endif()
+ 
+# Modules setup
+if(BUILD_MODULES)
+  # Download module config file
+  include(FetchContent)
+
+  FetchContent_Declare(
+    modules
+    GIT_REPOSITORY "https://github.com/davidonete/cmangos-modules.git"
+    GIT_TAG "main"
+  )
+
+  if(NOT modules_POPULATED)
+	message(STATUS "Fetching module configuration...")
+    FetchContent_Populate(modules)
+
+    if(EXISTS ${CMAKE_SOURCE_DIR}/src/modules/modules)
+      file(REMOVE_RECURSE ${CMAKE_SOURCE_DIR}/src/modules/modules)
+    endif()
+
+    file(COPY ${modules_SOURCE_DIR}/. DESTINATION ${CMAKE_SOURCE_DIR}/src/modules/modules)
+    message(STATUS "Modules configuration fetched and populated in ${CMAKE_CURRENT_SOURCE_DIR}/src/modules/modules")
+
+    # Read module config file
+    file(READ ${CMAKE_SOURCE_DIR}/src/modules/modules/modules.conf MODULE_CONF)
+    string(REGEX REPLACE "\n" ";" MODULE_CONF_LINES "${MODULE_CONF}")
+    set(MODULE_NAMES)
+    set(MODULE_URLS)
+    foreach(MODULE_CONF_LINE ${MODULE_CONF_LINES})
+      string(REGEX MATCH "([^=])=(.*)" _ ${MODULE_CONF_LINE})
+      set(KEY ${CMAKE_MATCH_1})
+      set(VALUE ${CMAKE_MATCH_2})
+      if(NOT KEY STREQUAL "" OR NOT VALUE STREQUAL "")
+        list(APPEND MODULE_NAMES ${KEY})
+        list(APPEND MODULE_URLS ${VALUE})
+      endif()
+    endforeach()
+  endif()
+endif()
+
+ # set default buildoptions and print them
+ include(cmake/options.cmake)
+ 
+ 
+if(BUILD_MODULES AND NOT BUILD_GAME_SERVER)
+  set(BUILD_MODULES OFF)
+  message(STATUS "BUILD_MODULES forced to OFF due to BUILD_GAME_SERVER is not set")
+endif()
+
+if(NOT BUILD_MODULES)
+  if(EXISTS ${CMAKE_SOURCE_DIR}/src/modules/modules)
+    file(REMOVE_RECURSE ${CMAKE_SOURCE_DIR}/src/modules/modules)
+  endif()
+endif()
