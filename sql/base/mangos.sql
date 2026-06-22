@@ -19,20 +19,20 @@
 -- Table structure for table `db_version`
 --
 
-DROP TABLE IF EXISTS `db_version`;
-CREATE TABLE `db_version` (
-  `version` varchar(120) DEFAULT NULL,
-  `creature_ai_version` varchar(120) DEFAULT NULL,
-  `required_z2830_01_mangos_icon_name` bit(1) DEFAULT NULL
+DROP TABLE IF EXISTS db_version;
+CREATE TABLE db_version (
+  version varchar(120) DEFAULT NULL,
+  creature_ai_version varchar(120) DEFAULT NULL,
+  required_z2830_01_mangos_icon_name bit(1) DEFAULT NULL
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8 ROW_FORMAT=DYNAMIC COMMENT='Used DB version notes';
 
 --
--- Dumping data for table `db_version`
+-- Dumping data for table db_version
 --
 
 LOCK TABLES `db_version` WRITE;
 /*!40000 ALTER TABLE `db_version` DISABLE KEYS */;
-INSERT INTO `db_version` VALUES
+INSERT INTO db_version VALUES
 ('Mangos default database.','Creature EventAI not provided.',NULL);
 /*!40000 ALTER TABLE `db_version` ENABLE KEYS */;
 UNLOCK TABLES;
