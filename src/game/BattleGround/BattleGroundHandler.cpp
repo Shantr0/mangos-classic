@@ -626,11 +626,6 @@ void WorldSession::HandleAreaSpiritHealerQueueOpcode(WorldPacket& recv_data)
     if (!bg)
         return;
 
-    #ifdef ENABLE_MODULES 
-    if (sModuleMgr.OnPreGossipHello(_player, unit->GetObjectGuid())) 
-        return;
-    #endif
-
     ObjectGuid guid;
     recv_data >> guid;
 
@@ -640,6 +635,11 @@ void WorldSession::HandleAreaSpiritHealerQueueOpcode(WorldPacket& recv_data)
 
     if (!unit->isSpiritService())                           // it's not spirit service
         return;
+
+#ifdef ENABLE_MODULES
+    if (sModuleMgr.OnPreGossipHello(_player, unit->GetObjectGuid()))
+        return;
+#endif
 
     sScriptDevAIMgr.OnGossipHello(GetPlayer(), unit);
 }
