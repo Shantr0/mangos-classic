@@ -580,7 +580,7 @@ if(BUILD_MODULES)
 
   FetchContent_Declare(
     modules
-    GIT_REPOSITORY "https://github.com/davidonete/cmangos-modules.git"
+    GIT_REPOSITORY "https://github.com/flekz-games/cmangos-modules.git"
     GIT_TAG "main"
   )
 
@@ -626,3 +626,51 @@ if(NOT BUILD_MODULES)
     file(REMOVE_RECURSE ${CMAKE_SOURCE_DIR}/src/modules/modules)
   endif()
 endif()
+
+set(LIBRARY_NAME transmog)
+
+#Base files
+file(GLOB transmog_source ${CMAKE_CURRENT_SOURCE_DIR}/src/modules/transmog/src/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/modules/transmog/src/*.h)
+  source_group("transmog" FILES ${transmog_source})
+
+#Define base source library
+set(LIBRARY_SRCS ${transmog_source})
+
+# Define ENABLE_PLAYERBOTS if need
+if (BUILD_PLAYERBOTS)
+  include_directories(${CMAKE_SOURCE_DIR}/src/modules/PlayerBots)
+  include_directories(${CMAKE_SOURCE_DIR}/dep/g3dlite)
+  add_definitions(-DENABLE_PLAYERBOTS)
+endif()
+
+include_directories(${CMAKE_SOURCE_DIR}/src/modules/modules/src)
+add_definitions(-DENABLE_MODULES)
+add_definitions(-DENABLE_TRANSMOG)
+
+# Define Expansion
+  add_definitions(-DEXPANSION=0)
+
+add_library(${LIBRARY_NAME} STATIC ${LIBRARY_SRCS})
+
+target_link_libraries(${LIBRARY_NAME}
+  modules
+  shared
+  RecastNavigation::Detour
+)
+
+set_target_properties(${LIBRARY_NAME} PROPERTIES PROJECT_LABEL "Transmog")
+set_target_properties(${LIBRARY_NAME} PROPERTIES FOLDER "Modules")
+
+if(UNIX)
+  # Both systems don't have libdl and don't need them
+  if (NOT (CMAKE_SYSTEM_NAME STREQUAL "FreeBSD" OR CMAKE_SYSTEM_NAME STREQUAL "NetBSD"))
+    target_link_libraries(${LIBRARY_NAME} dl)
+  endif()
+endif()
+
+# Install config files
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/src/transmog.conf.dist.in ${CMAKE_CURRENT_BINARY_DIR}/transmog.conf.dist)
+if (NOT CONF_INSTALL_DIR)
+  set(CONF_INSTALL_DIR ${CONF_DIR})
+endif()
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/transmog.conf.dist DESTINATION ${CONF_INSTALL_DIR})
