@@ -699,3 +699,51 @@ if (NOT CONF_INSTALL_DIR)
   set(CONF_INSTALL_DIR ${CONF_DIR})
 endif()
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/achievements.conf.dist DESTINATION ${CONF_INSTALL_DIR})
+
+set(LIBRARY_NAME dualspec)
+
+#Base files
+file(GLOB dualspec_source ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/*.h)
+  source_group("dualspec" FILES ${dualspec_source})
+
+#Define base source library
+set(LIBRARY_SRCS ${dualspec_source})
+
+# Define ENABLE_PLAYERBOTS if need
+if (BUILD_PLAYERBOTS)
+  include_directories(${CMAKE_SOURCE_DIR}/src/modules/PlayerBots)
+  include_directories(${CMAKE_SOURCE_DIR}/dep/g3dlite)
+  add_definitions(-DENABLE_PLAYERBOTS)
+endif()
+
+include_directories(${CMAKE_SOURCE_DIR}/src/modules/modules/src)
+add_definitions(-DENABLE_MODULES)
+add_definitions(-DENABLE_DUALSPEC)
+
+# Define Expansion
+add_definitions(-DEXPANSION=0)
+
+add_library(${LIBRARY_NAME} STATIC ${LIBRARY_SRCS})
+
+target_link_libraries(${LIBRARY_NAME}
+  modules
+  shared
+  RecastNavigation::Detour
+)
+
+if(UNIX)
+  # Both systems don't have libdl and don't need them
+  if (NOT (CMAKE_SYSTEM_NAME STREQUAL "FreeBSD" OR CMAKE_SYSTEM_NAME STREQUAL "NetBSD"))
+    target_link_libraries(${LIBRARY_NAME} dl)
+  endif()
+endif()
+
+set_target_properties(${LIBRARY_NAME} PROPERTIES PROJECT_LABEL "DualSpec")
+set_target_properties(${LIBRARY_NAME} PROPERTIES FOLDER "Modules")
+
+# Install config files
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/src/dualspec.conf.dist.in ${CMAKE_CURRENT_BINARY_DIR}/dualspec.conf.dist)
+if (NOT CONF_INSTALL_DIR)
+  set(CONF_INSTALL_DIR ${CONF_DIR})
+endif()
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/dualspec.conf.dist DESTINATION ${CONF_INSTALL_DIR})
