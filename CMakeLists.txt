@@ -508,22 +508,6 @@ foreach(SUBDIR ${SUBDIRECTORIES})
   endif()
 endforeach()
 
-# Generate files that initialize all active modules
-set(OUTPUT_FILE ${CMAKE_CURRENT_SOURCE_DIR}/src/Modules.cpp)
-file(WRITE ${OUTPUT_FILE} "// Auto-generated file\n\n")
-foreach(MODULE_NAME ${MODULE_NAMES})
-  capitalize_first_letter(${MODULE_NAME} CAPITALIZED_MODULE_NAME)
-  file(APPEND ${OUTPUT_FILE} "#include \"${CAPITALIZED_MODULE_NAME}Module.h\"\n")
-endforeach()
-file(APPEND ${OUTPUT_FILE} "\n")
-file(APPEND ${OUTPUT_FILE} "void AddModules()\n")
-file(APPEND ${OUTPUT_FILE} "{\n")
-foreach(MODULE_NAME ${MODULE_NAMES})
-  capitalize_first_letter(${MODULE_NAME} CAPITALIZED_MODULE_NAME)
-  file(APPEND ${OUTPUT_FILE} "    new cmangos_module::${CAPITALIZED_MODULE_NAME}Module();\n")
-endforeach()
-file(APPEND ${OUTPUT_FILE} "}\n")
-
 # Base files
 include_directories(${CMAKE_SOURCE_DIR}/src/modules/modules/src/)
 file(GLOB modules_source ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/*.h)
@@ -601,7 +585,7 @@ if(BUILD_MODULES)
     set(MODULE_NAMES)
     set(MODULE_URLS)
     foreach(MODULE_CONF_LINE ${MODULE_CONF_LINES})
-      string(REGEX MATCH "([^=])=(.*)" _ ${MODULE_CONF_LINE})
+      string(REGEX MATCH "([^=\n]+)=(.*)$" _ ${MODULE_CONF_LINE})
       set(KEY ${CMAKE_MATCH_1})
       set(VALUE ${CMAKE_MATCH_2})
       if(NOT KEY STREQUAL "" OR NOT VALUE STREQUAL "")
@@ -674,3 +658,44 @@ if (NOT CONF_INSTALL_DIR)
   set(CONF_INSTALL_DIR ${CONF_DIR})
 endif()
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/transmog.conf.dist DESTINATION ${CONF_INSTALL_DIR})
+
+set(LIBRARY_NAME achievements)
+
+#Base files
+file(GLOB achievements_source ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/*.h)
+    source_group("achievements" FILES ${achievements_source})
+
+#Define base source library
+set(LIBRARY_SRCS ${achievements_source})
+
+
+include_directories(${CMAKE_SOURCE_DIR}/src/modules/modules/src)
+add_definitions(-DENABLE_MODULES)
+add_definitions(-DENABLE_ACHIEVEMENTS)
+add_definitions(-DEXPANSION=0)
+
+
+add_library(${LIBRARY_NAME} STATIC ${LIBRARY_SRCS})
+
+target_link_libraries(${LIBRARY_NAME}
+  modules
+  shared
+  RecastNavigation::Detour
+)
+
+if(UNIX)
+  # Both systems don't have libdl and don't need them
+  if (NOT (CMAKE_SYSTEM_NAME STREQUAL "FreeBSD" OR CMAKE_SYSTEM_NAME STREQUAL "NetBSD"))
+    target_link_libraries(${LIBRARY_NAME} dl)
+  endif()
+endif()
+
+set_target_properties(${LIBRARY_NAME} PROPERTIES PROJECT_LABEL "Achievements")
+set_target_properties(${LIBRARY_NAME} PROPERTIES FOLDER "Modules")
+
+# Install config files
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/src/achievements.conf.dist.in ${CMAKE_CURRENT_BINARY_DIR}/achievements.conf.dist)
+if (NOT CONF_INSTALL_DIR)
+  set(CONF_INSTALL_DIR ${CONF_DIR})
+endif()
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/achievements.conf.dist DESTINATION ${CONF_INSTALL_DIR})
