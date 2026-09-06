@@ -293,7 +293,7 @@ class WorldSession
 
         bool ShouldAfkDisconnect(time_t currTime) const
         {
-            return (m_afkTime > 0 && currTime >= m_afkTime + 15 * MINUTE);
+            return (m_afkTime > 0 && currTime >= m_afkTime + 30 * MINUTE);
         }
 
         void LogoutPlayer();
