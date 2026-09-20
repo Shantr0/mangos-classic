@@ -174,6 +174,29 @@ namespace cmangos_module
         }
     }
 
+    void TransmogModule::OnStoreItem(Player* player, Item* item)
+    {
+        if (GetConfig()->enabled)
+        {
+            if (player && item)
+            {
+#ifdef ENABLE_PLAYERBOTS
+                if (sRandomPlayerbotMgr.IsFreeBot(player))
+                    return;
+#endif
+                // Don't consider items if the player has not finished loading from DB
+                if (playerDiscoveredTransmogs.find(player->GetObjectGuid().GetCounter()) != playerDiscoveredTransmogs.end())
+                {
+                    const uint32 itemEntry = item->GetEntry();
+                    if (IsValidTransmog(player, itemEntry))
+                    {
+                        AddDiscoveredTransmog(player, itemEntry, true, true);
+                    }
+                }
+            }
+        }
+    }
+
     void TransmogModule::OnMoveItemFromInventory(Player* player, Item* item)
     {
         if (GetConfig()->enabled)
