@@ -5226,8 +5226,9 @@ bool Player::UpdateFishingSkill()
     if (m_fishingSteps >= stepsNeededToLevelUp)
     {
         m_fishingSteps -= stepsNeededToLevelUp;
+        uint32 fishing_skill_gain = sWorld.getConfig(CONFIG_UINT32_SKILL_GAIN_FISHING);
 
-        return UpdateSkillPro(SKILL_FISHING, 100*10, 1);
+        return UpdateSkillPro(SKILL_FISHING, 100 * 10, fishing_skill_gain);
     }
 
     return false;
